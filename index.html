@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>King Kong Puzzle!</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Comic Sans MS', 'Chalkboard SE', 'Marker Felt', cursive;
+    background: linear-gradient(180deg, #87CEEB 0%, #B0E0FF 100%);
+    min-height: 100vh;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  h1 {
+    text-align: center;
+    font-size: 2.2rem;
+    color: #fff;
+    text-shadow: 3px 3px 0 #333, -1px -1px 0 #333;
+    padding: 10px 0 6px;
+    background: #E8650A;
+    border-bottom: 4px solid #333;
+    letter-spacing: 2px;
+  }
+
+  #game-area {
+    display: flex;
+    height: calc(100vh - 60px);
+  }
+
+  /* ── LEFT PANEL: piece tray ── */
+  #piece-tray {
+    width: 260px;
+    min-width: 200px;
+    background: #FFF9E8;
+    border-right: 4px solid #333;
+    position: relative;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  #piece-tray-label {
+    text-align: center;
+    font-size: 1rem;
+    color: #555;
+    padding: 6px;
+    background: #FFE9A0;
+    border-bottom: 3px solid #CCC;
+  }
+
+  /* ── RIGHT PANEL: scene ── */
+  #scene-panel {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Drop zones — ghost outlines shown in scene */
+  .drop-zone {
+    position: absolute;
+    cursor: default;
+    border-radius: 6px;
+    transition: filter 0.2s;
+  }
+
+  .drop-zone.highlight svg * {
+    fill: rgba(255, 220, 0, 0.4) !important;
+    stroke: #FFD700 !important;
+    stroke-width: 3px !important;
+  }
+
+  .drop-zone.filled {
+    pointer-events: none;
+  }
+
+  /* Draggable puzzle pieces */
+  .piece {
+    position: absolute;
+    cursor: grab;
+    touch-action: none;
+    transition: filter 0.15s;
+    z-index: 10;
+  }
+
+  .piece:active { cursor: grabbing; z-index: 100; }
+
+  .piece.dragging {
+    z-index: 200;
+    filter: drop-shadow(4px 6px 8px rgba(0,0,0,0.45));
+    cursor: grabbing;
+  }
+
+  .piece.wrong-drop {
+    animation: wiggle 0.5s ease;
+  }
+
+  .piece.snapped {
+    cursor: default;
+    pointer-events: none;
+    animation: pop 0.35s ease;
+  }
+
+  @keyframes wiggle {
+    0%   { transform: translate(0,0) rotate(0deg); }
+    15%  { transform: translate(-8px,0) rotate(-5deg); }
+    30%  { transform: translate(8px,0) rotate(5deg); }
+    45%  { transform: translate(-6px,0) rotate(-3deg); }
+    60%  { transform: translate(6px,0) rotate(3deg); }
+    75%  { transform: translate(-3px,0) rotate(-1deg); }
+    100% { transform: translate(0,0) rotate(0deg); }
+  }
+
+  @keyframes pop {
+    0%   { transform: scale(1); }
+    40%  { transform: scale(1.15); }
+    70%  { transform: scale(0.93); }
+    100% { transform: scale(1); }
+  }
+
+  /* ── CELEBRATION OVERLAY ── */
+  #celebration {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(20, 10, 60, 0.82);
+    z-index: 1000;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+  }
+
+  #celebration.show { display: flex; }
+
+  #celebration h2 {
+    font-size: 4rem;
+    color: #FFD700;
+    text-shadow: 4px 4px 0 #E63900, -2px -2px 0 #E63900;
+    animation: bounce 0.6s infinite alternate;
+  }
+
+  @keyframes bounce {
+    from { transform: translateY(0) scale(1); }
+    to   { transform: translateY(-18px) scale(1.06); }
+  }
+
+  #celebration p {
+    font-size: 1.8rem;
+    color: #fff;
+    text-shadow: 2px 2px 0 #333;
+    animation: bounce 0.6s 0.15s infinite alternate;
+  }
+
+  #play-again {
+    font-family: inherit;
+    font-size: 1.6rem;
+    background: #E8650A;
+    color: #fff;
+    border: 4px solid #333;
+    border-radius: 16px;
+    padding: 14px 36px;
+    cursor: pointer;
+    text-shadow: 2px 2px 0 #333;
+    box-shadow: 4px 4px 0 #333;
+    transition: transform 0.1s, box-shadow 0.1s;
+  }
+
+  #play-again:hover { transform: translate(-2px,-2px); box-shadow: 6px 6px 0 #333; }
+  #play-again:active { transform: translate(2px,2px); box-shadow: 2px 2px 0 #333; }
+
+  /* Confetti */
+  .confetti {
+    position: fixed;
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    top: -20px;
+    animation: fall linear forwards;
+    z-index: 1001;
+  }
+
+  @keyframes fall {
+    0%   { transform: translateY(0) rotate(0deg); opacity: 1; }
+    90%  { opacity: 1; }
+    100% { transform: translateY(110vh) rotate(720deg); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+
+<h1>🦍 King Kong Puzzle! 🏙️</h1>
+
+<div id="game-area">
+  <div id="piece-tray">
+    <div id="piece-tray-label">Drag the pieces!</div>
+    <!-- Pieces injected by JS -->
+  </div>
+  <div id="scene-panel">
+    <!-- Drop zones + scene background injected by JS -->
+  </div>
+</div>
+
+<div id="celebration">
+  <h2>YOU DID IT! 🎉</h2>
+  <p>Amazing work! 🦍💪</p>
+  <button id="play-again">Play Again!</button>
+</div>
+
+<script>
+// ─────────────────────────────────────────────────────────────────
+//  PUZZLE DATA
+//  Each entry defines one puzzle piece + its matching drop zone.
+//
+//  sceneX/sceneY: top-left of drop zone in the scene panel (px)
+//  w/h: width and height (px)
+//  svgContent: the SVG markup drawn inside the piece's viewBox
+// ─────────────────────────────────────────────────────────────────
+
+const PIECES = [
+  // ── 1. SKY BACKGROUND ──────────────────────────────────────────
+  {
+    id: 'sky',
+    label: 'Sky',
+    sceneX: 0,
+    sceneY: 0,
+    w: 680,
+    h: 500,
+    color: '#87CEEB',
+    svgContent: `
+      <rect width="680" height="500" fill="#87CEEB"/>
+      <!-- sun -->
+      <circle cx="580" cy="70" r="52" fill="#FFE44D" stroke="#F5C000" stroke-width="4"/>
+      <!-- sun rays -->
+      <g stroke="#F5C000" stroke-width="5" stroke-linecap="round">
+        <line x1="580" y1="5"  x2="580" y2="25"/>
+        <line x1="580" y1="115" x2="580" y2="135"/>
+        <line x1="515" y1="70" x2="495" y2="70"/>
+        <line x1="645" y1="70" x2="665" y2="70"/>
+        <line x1="534" y1="24" x2="520" y2="10"/>
+        <line x1="626" y1="116" x2="640" y2="130"/>
+        <line x1="626" y1="24" x2="640" y2="10"/>
+        <line x1="534" y1="116" x2="520" y2="130"/>
+      </g>
+      <!-- cloud 1 -->
+      <g fill="#fff" stroke="#ccc" stroke-width="2">
+        <ellipse cx="130" cy="90" rx="70" ry="38"/>
+        <ellipse cx="90"  cy="100" rx="48" ry="30"/>
+        <ellipse cx="170" cy="102" rx="52" ry="32"/>
+        <ellipse cx="130" cy="78"  rx="42" ry="30"/>
+      </g>
+      <!-- cloud 2 -->
+      <g fill="#fff" stroke="#ccc" stroke-width="2">
+        <ellipse cx="340" cy="60" rx="58" ry="30"/>
+        <ellipse cx="305" cy="70" rx="40" ry="24"/>
+        <ellipse cx="375" cy="70" rx="44" ry="26"/>
+        <ellipse cx="340" cy="50" rx="36" ry="24"/>
+      </g>
+      <!-- Stars (night skyline hint) -->
+      <g fill="#FFE44D" opacity="0.5">
+        <circle cx="60"  cy="40"  r="3"/>
+        <circle cx="200" cy="30"  r="2"/>
+        <circle cx="450" cy="45"  r="3"/>
+        <circle cx="510" cy="20"  r="2"/>
+      </g>
+      <!-- Ground / city silhouette -->
+      <rect x="0"   y="430" width="120" height="70" rx="4" fill="#4A4E5A"/>
+      <rect x="110" y="400" width="80"  height="100" rx="4" fill="#595E6E"/>
+      <rect x="180" y="420" width="60"  height="80"  rx="4" fill="#4A4E5A"/>
+      <rect x="490" y="410" width="90"  height="90"  rx="4" fill="#595E6E"/>
+      <rect x="570" y="390" width="70"  height="110" rx="4" fill="#4A4E5A"/>
+      <rect x="630" y="420" width="50"  height="80"  rx="4" fill="#595E6E"/>
+      <!-- tiny windows -->
+      <g fill="#FFE97A" opacity="0.7">
+        <rect x="18"  y="445" width="8" height="8"/>
+        <rect x="32"  y="445" width="8" height="8"/>
+        <rect x="18"  y="460" width="8" height="8"/>
+        <rect x="32"  y="460" width="8" height="8"/>
+        <rect x="120" y="415" width="8" height="8"/>
+        <rect x="135" y="415" width="8" height="8"/>
+        <rect x="120" y="430" width="8" height="8"/>
+        <rect x="500" y="428" width="8" height="8"/>
+        <rect x="515" y="428" width="8" height="8"/>
+        <rect x="500" y="444" width="8" height="8"/>
+        <rect x="580" y="410" width="8" height="8"/>
+        <rect x="596" y="410" width="8" height="8"/>
+      </g>
+    `
+  },
+
+  // ── 2. EMPIRE STATE BUILDING ────────────────────────────────────
+  {
+    id: 'building',
+    label: 'Building',
+    sceneX: 240,
+    sceneY: 60,
+    w: 200,
+    h: 440,
+    color: '#B0B8C8',
+    svgContent: `
+      <!-- Main tower body -->
+      <rect x="60"  y="340" width="80"  height="100" fill="#C8D0E0" stroke="#333" stroke-width="3"/>
+      <rect x="70"  y="270" width="60"  height="80"  fill="#B8C0D0" stroke="#333" stroke-width="3"/>
+      <rect x="78"  y="200" width="44"  height="80"  fill="#A8B0C0" stroke="#333" stroke-width="3"/>
+      <rect x="84"  y="130" width="32"  height="80"  fill="#98A0B0" stroke="#333" stroke-width="3"/>
+      <rect x="88"  y="80"  width="24"  height="60"  fill="#8890A0" stroke="#333" stroke-width="3"/>
+      <!-- Setbacks / art-deco bands -->
+      <rect x="58"  y="335" width="84"  height="10" fill="#7880A0" stroke="#333" stroke-width="2"/>
+      <rect x="68"  y="265" width="64"  height="10" fill="#7880A0" stroke="#333" stroke-width="2"/>
+      <rect x="76"  y="195" width="48"  height="10" fill="#6870A0" stroke="#333" stroke-width="2"/>
+      <rect x="82"  y="125" width="36"  height="10" fill="#6070A0" stroke="#333" stroke-width="2"/>
+      <!-- Antenna -->
+      <rect x="98"  y="10"  width="4"   height="76"  fill="#555" stroke="#333" stroke-width="2"/>
+      <rect x="95"  y="60"  width="10"  height="5"   fill="#777"/>
+      <rect x="94"  y="50"  width="12"  height="5"   fill="#777"/>
+      <!-- Windows -->
+      <g fill="#FFE97A" stroke="#555" stroke-width="1">
+        <rect x="70"  y="358" width="10" height="14"/>
+        <rect x="85"  y="358" width="10" height="14"/>
+        <rect x="100" y="358" width="10" height="14"/>
+        <rect x="115" y="358" width="10" height="14"/>
+        <rect x="70"  y="380" width="10" height="14"/>
+        <rect x="85"  y="380" width="10" height="14"/>
+        <rect x="100" y="380" width="10" height="14"/>
+        <rect x="115" y="380" width="10" height="14"/>
+        <rect x="75"  y="285" width="10" height="12"/>
+        <rect x="90"  y="285" width="10" height="12"/>
+        <rect x="105" y="285" width="10" height="12"/>
+        <rect x="75"  y="305" width="10" height="12"/>
+        <rect x="90"  y="305" width="10" height="12"/>
+        <rect x="83"  y="215" width="10" height="12"/>
+        <rect x="97"  y="215" width="10" height="12"/>
+        <rect x="83"  y="235" width="10" height="12"/>
+        <rect x="97"  y="235" width="10" height="12"/>
+        <rect x="87"  y="148" width="10" height="10"/>
+        <rect x="101" y="148" width="10" height="10"/>
+      </g>
+      <!-- Outline -->
+      <rect x="60"  y="340" width="80"  height="100" fill="none" stroke="#333" stroke-width="3"/>
+    `
+  },
+
+  // ── 3. KING KONG BODY ───────────────────────────────────────────
+  {
+    id: 'kong-body',
+    label: 'Kong Body',
+    sceneX: 180,
+    sceneY: 150,
+    w: 220,
+    h: 250,
+    color: '#7B4F1E',
+    svgContent: `
+      <!-- Torso -->
+      <ellipse cx="110" cy="170" rx="90" ry="75" fill="#6B3F0E" stroke="#333" stroke-width="4"/>
+      <!-- Chest fur highlights -->
+      <ellipse cx="110" cy="165" rx="50" ry="42" fill="#8B5E2E" opacity="0.6"/>
+      <!-- Head -->
+      <ellipse cx="110" cy="68"  rx="65" ry="58" fill="#6B3F0E" stroke="#333" stroke-width="4"/>
+      <!-- Face -->
+      <ellipse cx="110" cy="78"  rx="42" ry="34" fill="#C47A45"/>
+      <!-- Eyes -->
+      <ellipse cx="93"  cy="62"  rx="12" ry="13" fill="#fff" stroke="#333" stroke-width="2"/>
+      <ellipse cx="127" cy="62"  rx="12" ry="13" fill="#fff" stroke="#333" stroke-width="2"/>
+      <ellipse cx="93"  cy="64"  rx="7"  ry="7"  fill="#1A0A00"/>
+      <ellipse cx="127" cy="64"  rx="7"  ry="7"  fill="#1A0A00"/>
+      <!-- eye shine -->
+      <circle cx="96"  cy="61"  r="2.5" fill="#fff"/>
+      <circle cx="130" cy="61"  r="2.5" fill="#fff"/>
+      <!-- Nose -->
+      <ellipse cx="110" cy="80"  rx="14" ry="10" fill="#7B3A1A" stroke="#333" stroke-width="2"/>
+      <ellipse cx="103" cy="82"  rx="5"  ry="4"  fill="#2A0A00"/>
+      <ellipse cx="117" cy="82"  rx="5"  ry="4"  fill="#2A0A00"/>
+      <!-- Mouth / angry brow -->
+      <path d="M 88 96 Q 110 108 132 96" fill="none" stroke="#333" stroke-width="3" stroke-linecap="round"/>
+      <!-- Teeth -->
+      <rect x="100" y="97" width="9" height="10" rx="2" fill="#fff" stroke="#555" stroke-width="1.5"/>
+      <rect x="112" y="97" width="9" height="10" rx="2" fill="#fff" stroke="#555" stroke-width="1.5"/>
+      <!-- Brows -->
+      <path d="M 80 50 Q 94 44 105 52"  fill="none" stroke="#333" stroke-width="5" stroke-linecap="round"/>
+      <path d="M 115 52 Q 126 44 140 50" fill="none" stroke="#333" stroke-width="5" stroke-linecap="round"/>
+      <!-- Ears -->
+      <ellipse cx="45"  cy="68" rx="18" ry="16" fill="#6B3F0E" stroke="#333" stroke-width="3"/>
+      <ellipse cx="175" cy="68" rx="18" ry="16" fill="#6B3F0E" stroke="#333" stroke-width="3"/>
+      <ellipse cx="45"  cy="68" rx="10" ry="9"  fill="#C47A45"/>
+      <ellipse cx="175" cy="68" rx="10" ry="9"  fill="#C47A45"/>
+      <!-- Belly fur -->
+      <ellipse cx="110" cy="185" rx="38" ry="32" fill="#9B6E3E" opacity="0.55"/>
+    `
+  },
+
+  // ── 4. LEFT ARM (gripping building) ────────────────────────────
+  {
+    id: 'left-arm',
+    label: 'Left Arm',
+    sceneX: 130,
+    sceneY: 200,
+    w: 170,
+    h: 200,
+    color: '#7B4F1E',
+    svgContent: `
+      <!-- Upper arm -->
+      <ellipse cx="130" cy="55" rx="34" ry="44" fill="#6B3F0E" stroke="#333" stroke-width="4" transform="rotate(-20 130 55)"/>
+      <!-- Forearm -->
+      <rect x="22" y="80" width="60" height="90" rx="28" fill="#6B3F0E" stroke="#333" stroke-width="4" transform="rotate(10 52 125)"/>
+      <!-- Hand / fist -->
+      <ellipse cx="42" cy="162" rx="36" ry="28" fill="#6B3F0E" stroke="#333" stroke-width="4"/>
+      <!-- Fingers gripping -->
+      <rect x="12"  y="160" width="18" height="28" rx="9"  fill="#5A3008" stroke="#333" stroke-width="3"/>
+      <rect x="34"  y="158" width="18" height="30" rx="9"  fill="#5A3008" stroke="#333" stroke-width="3"/>
+      <rect x="56"  y="158" width="18" height="30" rx="9"  fill="#5A3008" stroke="#333" stroke-width="3"/>
+      <rect x="6"   y="145" width="18" height="22" rx="9"  fill="#5A3008" stroke="#333" stroke-width="3"/>
+      <!-- Knuckle highlights -->
+      <ellipse cx="21"  cy="163" rx="5" ry="4" fill="#8B5E2E" opacity="0.6"/>
+      <ellipse cx="43"  cy="161" rx="5" ry="4" fill="#8B5E2E" opacity="0.6"/>
+      <ellipse cx="65"  cy="161" rx="5" ry="4" fill="#8B5E2E" opacity="0.6"/>
+    `
+  },
+
+  // ── 5. RIGHT ARM (raised, holding biplane) ──────────────────────
+  {
+    id: 'right-arm',
+    label: 'Right Arm',
+    sceneX: 340,
+    sceneY: 100,
+    w: 200,
+    h: 220,
+    color: '#7B4F1E',
+    svgContent: `
+      <!-- Upper arm raised -->
+      <ellipse cx="60" cy="100" rx="35" ry="48" fill="#6B3F0E" stroke="#333" stroke-width="4" transform="rotate(40 60 100)"/>
+      <!-- Forearm -->
+      <rect x="55" y="20" width="56" height="88" rx="26" fill="#6B3F0E" stroke="#333" stroke-width="4" transform="rotate(-15 83 64)"/>
+      <!-- Fist -->
+      <ellipse cx="118" cy="44" rx="32" ry="26" fill="#6B3F0E" stroke="#333" stroke-width="4"/>
+      <!-- Fingers -->
+      <rect x="108" y="15" width="16" height="26" rx="8" fill="#5A3008" stroke="#333" stroke-width="3"/>
+      <rect x="126" y="12" width="16" height="26" rx="8" fill="#5A3008" stroke="#333" stroke-width="3"/>
+      <rect x="144" y="18" width="16" height="24" rx="8" fill="#5A3008" stroke="#333" stroke-width="3"/>
+      <rect x="158" y="30" width="14" height="20" rx="7" fill="#5A3008" stroke="#333" stroke-width="3"/>
+      <!-- Knuckle highlights -->
+      <ellipse cx="116" cy="20" rx="4" ry="3" fill="#8B5E2E" opacity="0.6"/>
+      <ellipse cx="134" cy="17" rx="4" ry="3" fill="#8B5E2E" opacity="0.6"/>
+      <!-- Tiny biplane in hand -->
+      <g transform="translate(80, 5) rotate(-20)">
+        <!-- Fuselage -->
+        <ellipse cx="50" cy="18" rx="38" ry="9" fill="#E83030" stroke="#333" stroke-width="2"/>
+        <!-- Top wing -->
+        <rect x="24" y="4"  width="50" height="7" rx="3" fill="#F0F0F0" stroke="#333" stroke-width="1.5"/>
+        <!-- Bottom wing -->
+        <rect x="28" y="22" width="44" height="6" rx="3" fill="#F0F0F0" stroke="#333" stroke-width="1.5"/>
+        <!-- Tail fin -->
+        <polygon points="10,18 2,6 14,18" fill="#E83030" stroke="#333" stroke-width="1.5"/>
+        <!-- Propeller -->
+        <rect x="83" y="13" width="5"  height="11" rx="2" fill="#888" stroke="#333" stroke-width="1.5"/>
+        <rect x="80" y="16" width="11" height="5"  rx="2" fill="#888" stroke="#333" stroke-width="1.5"/>
+        <!-- Cockpit -->
+        <ellipse cx="58" cy="12" rx="9" ry="6" fill="#87CEEB" stroke="#333" stroke-width="1.5"/>
+        <!-- Pilot (tiny) -->
+        <circle cx="58" cy="10" r="4" fill="#FFD0A0" stroke="#333" stroke-width="1"/>
+      </g>
+    `
+  }
+];
+
+// ─────────────────────────────────────────────────────────────────
+//  LAYOUT CONSTANTS
+// ─────────────────────────────────────────────────────────────────
+const TRAY_WIDTH = 260;
+const SNAP_DIST  = 60;   // px — how close centre must be to snap
+
+// ─────────────────────────────────────────────────────────────────
+//  STATE
+// ─────────────────────────────────────────────────────────────────
+let placed = {};         // id → true when correctly placed
+let trayPositions = {};  // id → {x, y} in tray (randomised once)
+
+// ─────────────────────────────────────────────────────────────────
+//  DOM HELPERS
+// ─────────────────────────────────────────────────────────────────
+function makeSVGElement(p, ghostMode = false) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width',   p.w);
+  svg.setAttribute('height',  p.h);
+  svg.setAttribute('viewBox', `0 0 ${p.w} ${p.h}`);
+  svg.setAttribute('xmlns',   ns);
+
+  if (ghostMode) {
+    // Ghost outline: greyed-out silhouette
+    svg.innerHTML = `
+      <defs>
+        <filter id="ghost-${p.id}">
+          <feColorMatrix type="saturate" values="0"/>
+          <feComponentTransfer>
+            <feFuncA type="linear" slope="0.25"/>
+          </feComponentTransfer>
+        </filter>
+      </defs>
+      <g filter="url(#ghost-${p.id})" style="fill:#8090AA;stroke:#667;stroke-width:2">
+        ${p.svgContent}
+      </g>
+      <!-- dashed border hint -->
+      <rect x="2" y="2" width="${p.w-4}" height="${p.h-4}"
+            fill="none" stroke="#7090CC" stroke-width="3" stroke-dasharray="10,6" rx="6"/>
+    `;
+  } else {
+    svg.innerHTML = p.svgContent;
+  }
+  return svg;
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  BUILD SCENE (drop zones)
+// ─────────────────────────────────────────────────────────────────
+function buildScene() {
+  const panel = document.getElementById('scene-panel');
+  panel.innerHTML = '';
+
+  // Scene background colour
+  panel.style.background = 'linear-gradient(180deg, #87CEEB 0%, #C8E8FF 100%)';
+
+  PIECES.forEach(p => {
+    const zone = document.createElement('div');
+    zone.classList.add('drop-zone');
+    zone.dataset.id = p.id;
+    zone.style.left   = p.sceneX + 'px';
+    zone.style.top    = p.sceneY + 'px';
+    zone.style.width  = p.w + 'px';
+    zone.style.height = p.h + 'px';
+    zone.appendChild(makeSVGElement(p, true));
+    panel.appendChild(zone);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  BUILD TRAY (draggable pieces)
+// ─────────────────────────────────────────────────────────────────
+function buildTray() {
+  const tray = document.getElementById('piece-tray');
+  // Remove old pieces (keep the label div)
+  tray.querySelectorAll('.piece').forEach(el => el.remove());
+
+  placed = {};
+
+  const trayH = tray.clientHeight || window.innerHeight - 80;
+
+  PIECES.forEach(p => {
+    // Randomise position in tray
+    const maxX = Math.max(10, TRAY_WIDTH - p.w - 10);
+    const maxY = Math.max(40, trayH - p.h - 10);
+    const x = trayPositions[p.id]?.x ?? (10 + Math.random() * maxX);
+    const y = trayPositions[p.id]?.y ?? (40 + Math.random() * maxY);
+    trayPositions[p.id] = { x, y };
+
+    const piece = document.createElement('div');
+    piece.classList.add('piece');
+    piece.dataset.id = p.id;
+    piece.style.left   = x + 'px';
+    piece.style.top    = y + 'px';
+    piece.style.width  = p.w + 'px';
+    piece.style.height = p.h + 'px';
+    piece.appendChild(makeSVGElement(p, false));
+
+    piece.addEventListener('mousedown',  dragStart);
+    piece.addEventListener('touchstart', dragStart, { passive: false });
+
+    tray.appendChild(piece);
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  DRAG & DROP
+// ─────────────────────────────────────────────────────────────────
+let dragging    = null;   // current piece element
+let dragData    = null;   // { id, offsetX, offsetY, originX, originY, inTray }
+
+function getEventXY(e) {
+  if (e.touches) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  return { x: e.clientX, y: e.clientY };
+}
+
+function dragStart(e) {
+  e.preventDefault();
+  const piece = e.currentTarget;
+  if (piece.classList.contains('snapped')) return;
+
+  const { x, y } = getEventXY(e);
+  const rect = piece.getBoundingClientRect();
+
+  dragData = {
+    id:      piece.dataset.id,
+    offsetX: x - rect.left,
+    offsetY: y - rect.top,
+    originX: parseFloat(piece.style.left),
+    originY: parseFloat(piece.style.top),
+    inTray:  piece.parentElement.id === 'piece-tray'
+  };
+
+  dragging = piece;
+  piece.classList.add('dragging');
+
+  // Move piece to document body so it can roam freely
+  const pieceData = PIECES.find(p => p.id === dragData.id);
+  piece.style.position = 'fixed';
+  piece.style.left = (x - dragData.offsetX) + 'px';
+  piece.style.top  = (y - dragData.offsetY) + 'px';
+  piece.style.zIndex = 200;
+  document.body.appendChild(piece);
+
+  document.addEventListener('mousemove', dragMove);
+  document.addEventListener('mouseup',   dragEnd);
+  document.addEventListener('touchmove', dragMove, { passive: false });
+  document.addEventListener('touchend',  dragEnd);
+}
+
+function dragMove(e) {
+  e.preventDefault();
+  if (!dragging) return;
+  const { x, y } = getEventXY(e);
+  dragging.style.left = (x - dragData.offsetX) + 'px';
+  dragging.style.top  = (y - dragData.offsetY) + 'px';
+
+  // Highlight matching drop zone if close
+  highlightDropZones(x, y);
+}
+
+function highlightDropZones(cx, cy) {
+  document.querySelectorAll('.drop-zone').forEach(zone => {
+    zone.classList.remove('highlight');
+  });
+
+  const zone = findNearestZone(dragging.dataset.id, cx, cy);
+  if (zone) zone.classList.add('highlight');
+}
+
+function findNearestZone(id, cursorX, cursorY) {
+  // Only the matching zone matters for snapping
+  const zone = document.querySelector(`.drop-zone[data-id="${id}"]`);
+  if (!zone || zone.classList.contains('filled')) return null;
+
+  const panel = document.getElementById('scene-panel');
+  const panelRect = panel.getBoundingClientRect();
+
+  const zoneLeft = panelRect.left + parseInt(zone.style.left);
+  const zoneTop  = panelRect.top  + parseInt(zone.style.top);
+  const zoneCX   = zoneLeft + parseInt(zone.style.width)  / 2;
+  const zoneCY   = zoneTop  + parseInt(zone.style.height) / 2;
+
+  const pData    = PIECES.find(p => p.id === id);
+  const pieceCX  = cursorX - dragData.offsetX + pData.w / 2;
+  const pieceCY  = cursorY - dragData.offsetY + pData.h / 2;
+
+  const dist = Math.hypot(pieceCX - zoneCX, pieceCY - zoneCY);
+  return dist < SNAP_DIST * 3 ? zone : null;
+}
+
+function dragEnd(e) {
+  if (!dragging) return;
+
+  document.removeEventListener('mousemove', dragMove);
+  document.removeEventListener('mouseup',   dragEnd);
+  document.removeEventListener('touchmove', dragMove);
+  document.removeEventListener('touchend',  dragEnd);
+
+  document.querySelectorAll('.drop-zone').forEach(z => z.classList.remove('highlight'));
+
+  const { x, y } = e.changedTouches
+    ? { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY }
+    : { x: e.clientX, y: e.clientY };
+
+  const id   = dragging.dataset.id;
+  const zone = document.querySelector(`.drop-zone[data-id="${id}"]`);
+
+  if (zone && !zone.classList.contains('filled')) {
+    const panel     = document.getElementById('scene-panel');
+    const panelRect = panel.getBoundingClientRect();
+    const zoneLeft  = panelRect.left + parseInt(zone.style.left);
+    const zoneTop   = panelRect.top  + parseInt(zone.style.top);
+    const pData     = PIECES.find(p => p.id === id);
+    const zoneCX    = zoneLeft + pData.w / 2;
+    const zoneCY    = zoneTop  + pData.h / 2;
+    const pieceCX   = x - dragData.offsetX + pData.w / 2;
+    const pieceCY   = y - dragData.offsetY + pData.h / 2;
+    const dist      = Math.hypot(pieceCX - zoneCX, pieceCY - zoneCY);
+
+    if (dist < SNAP_DIST * 3) {
+      // ── CORRECT DROP ──────────────────────────────
+      snapPiece(dragging, zone, pData);
+      return;
+    }
+  }
+
+  // ── Wrong / missed drop — check if over any other zone ──
+  // (just return piece to tray)
+  returnToTray(dragging, id);
+}
+
+function snapPiece(piece, zone, pData) {
+  // Re-parent into scene panel at exact zone position
+  const panel     = document.getElementById('scene-panel');
+  const panelRect = panel.getBoundingClientRect();
+
+  piece.classList.remove('dragging');
+  piece.classList.add('snapped');
+  piece.style.position = 'absolute';
+  piece.style.left     = parseInt(zone.style.left) + 'px';
+  piece.style.top      = parseInt(zone.style.top)  + 'px';
+  piece.style.zIndex   = 20;
+  panel.appendChild(piece);
+
+  zone.classList.add('filled');
+  placed[pData.id] = true;
+
+  // Pop sound via AudioContext (simple beep)
+  playPop();
+
+  // Check win
+  if (Object.keys(placed).length === PIECES.length) {
+    setTimeout(celebrate, 400);
+  }
+}
+
+function returnToTray(piece, id) {
+  piece.classList.remove('dragging');
+  piece.classList.add('wrong-drop');
+
+  // Re-parent back to tray
+  const tray = document.getElementById('piece-tray');
+  piece.style.position = 'absolute';
+  piece.style.left = trayPositions[id].x + 'px';
+  piece.style.top  = trayPositions[id].y + 'px';
+  piece.style.zIndex = 10;
+  tray.appendChild(piece);
+
+  piece.addEventListener('animationend', () => {
+    piece.classList.remove('wrong-drop');
+  }, { once: true });
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  AUDIO — simple pop beep via Web Audio API
+// ─────────────────────────────────────────────────────────────────
+let audioCtx = null;
+function playPop() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc  = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.08);
+    gain.gain.setValueAtTime(0.4, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.25);
+  } catch(e) { /* audio not available */ }
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  CELEBRATION
+// ─────────────────────────────────────────────────────────────────
+function celebrate() {
+  const overlay = document.getElementById('celebration');
+  overlay.classList.add('show');
+  spawnConfetti();
+
+  // Big roar sound
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const notes = [523, 659, 784, 1047];
+    notes.forEach((freq, i) => {
+      const osc  = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.frequency.value = freq;
+      osc.type = 'triangle';
+      const t = audioCtx.currentTime + i * 0.12;
+      gain.gain.setValueAtTime(0.3, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  } catch(e) {}
+}
+
+function spawnConfetti() {
+  const COLORS = ['#FF3B3B','#FFD700','#3BFF6E','#3B8EFF','#FF9B3B','#FF3BFF','#3BFFF0'];
+  for (let i = 0; i < 80; i++) {
+    const c = document.createElement('div');
+    c.classList.add('confetti');
+    c.style.left             = Math.random() * 100 + 'vw';
+    c.style.background       = COLORS[Math.floor(Math.random() * COLORS.length)];
+    c.style.animationDuration = (2 + Math.random() * 2.5) + 's';
+    c.style.animationDelay   = (Math.random() * 1.2) + 's';
+    c.style.width  = (10 + Math.random() * 12) + 'px';
+    c.style.height = (10 + Math.random() * 12) + 'px';
+    c.style.borderRadius = Math.random() > 0.5 ? '50%' : '2px';
+    document.body.appendChild(c);
+    c.addEventListener('animationend', () => c.remove());
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+//  RESET
+// ─────────────────────────────────────────────────────────────────
+function resetGame() {
+  // Remove celebration
+  document.getElementById('celebration').classList.remove('show');
+  // Remove any lingering confetti
+  document.querySelectorAll('.confetti').forEach(c => c.remove());
+  // Fresh random positions
+  trayPositions = {};
+  buildScene();
+  buildTray();
+}
+
+document.getElementById('play-again').addEventListener('click', resetGame);
+
+// ─────────────────────────────────────────────────────────────────
+//  INIT
+// ─────────────────────────────────────────────────────────────────
+buildScene();
+buildTray();
+</script>
+</body>
+</html>
